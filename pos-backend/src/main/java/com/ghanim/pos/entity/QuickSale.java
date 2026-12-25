@@ -42,6 +42,10 @@ public class QuickSale {
     @Column(precision = 10, scale = 2)
     private BigDecimal changeAmount;
 
+    @Column(name = "credit_paid", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal creditPaid = BigDecimal.ZERO;
+
     private String notes;
 
     private String cancelReason;

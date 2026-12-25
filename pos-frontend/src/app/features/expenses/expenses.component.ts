@@ -329,6 +329,38 @@ function colomboToday() {
           </div>
         </mat-tab>
 
+        @if (auth.isOwner()) {
+          <mat-tab label="Worker Salaries">
+            <div class="tab-content">
+              <mat-card class="section-card">
+                <div class="salary-report-header">
+                  <div>
+                    <h3 class="section-title">Monthly Worker Salary Payments</h3>
+                    <p class="salary-report-hint">Includes each partial payment recorded from Cash Out and Expenses.</p>
+                  </div>
+                  <input type="month" class="date-picker" [(ngModel)]="salaryMonth" (ngModelChange)="loadWorkerSalaries()" />
+                </div>
+                @if (salaryLoading) {
+                  <p class="no-data">Loading worker salary payments…</p>
+                } @else if (salaryGroups.length === 0) {
+                  <p class="no-data">No worker salary payments for this month.</p>
+                } @else {
+                  @for (group of salaryGroups; track group.key) {
+                    <div class="salary-group-row">
+                      <div class="salary-group-info">
+                        <strong>{{ group.workerName }}</strong>
+                        <small>{{ group.paymentCount }} payment(s)</small>
+                      </div>
+                      <strong class="salary-group-total">Rs {{ group.total | number:'1.2-2' }}</strong>
+                    </div>
+                  }
+                  <div class="salary-grand-total"><span>All worker salaries</span><strong>Rs {{ salaryGrandTotal | number:'1.2-2' }}</strong></div>
+                }
+              </mat-card>
+            </div>
+          </mat-tab>
+        }
+
       </mat-tab-group>
     </div>
   `,
@@ -348,6 +380,13 @@ function colomboToday() {
 
     .tab-group { margin-top: 4px; }
     .tab-content { padding: 16px 0; display: flex; flex-direction: column; gap: 14px; }
+    .salary-report-header { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; margin-bottom:10px; }
+    .salary-report-hint { margin: -7px 0 0; color:#7b8795; font-size:12px; }
+    .salary-group-row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid #edf0f4; }
+    .salary-group-info { display:flex; flex-direction:column; gap:3px; color:#273c56; font-size:13px; }
+    .salary-group-info small { color:#7b8795; font-size:11px; }
+    .salary-group-total { color:#263b55; font-size:14px; }
+    .salary-grand-total { display:flex; justify-content:space-between; margin-top:12px; padding:14px 4px 2px; border-top:2px solid #dce4ec; color:#1b3050; font-size:14px; font-weight:700; }
 
     .section-card { padding: 16px !important; }
     .section-title {
@@ -510,6 +549,7 @@ export class ExpensesComponent implements OnInit {
 
   selectedDate = colomboToday();
   selectedMonth = colomboToday().substring(0, 7);
+  salaryMonth = colomboToday().substring(0, 7);
   activeTillOpen = false;
   sessionCheckComplete = false;
 
@@ -519,6 +559,8 @@ export class ExpensesComponent implements OnInit {
   tempWorkers: TempWorker[] = [];
   dailySummary: Record<string, number> = {};
   monthlySummary: Record<string, number> = {};
+  salaryRows: Expense[] = [];
+  salaryLoading = false;
 
   // Form states
   sp = { supplierId: undefined as number | undefined, amount: undefined as number | undefined, note: '' };
@@ -533,6 +575,21 @@ export class ExpensesComponent implements OnInit {
   get dailyTotal() { return Object.values(this.dailySummary).reduce((s, v) => s + v, 0); }
   get monthlyTotal() { return Object.values(this.monthlySummary).reduce((s, v) => s + v, 0); }
   get suppliersWithBalance() { return this.suppliers.filter(s => s.balance !== undefined); }
+  get salaryGroups(): Array<{key: string; workerName: string; paymentCount: number; total: number}> {
+    const grouped = new Map<string, {key: string; workerName: string; paymentCount: number; total: number}>();
+    for (const expense of this.salaryRows) {
+      if (expense.category !== 'SALARY' && expense.category !== 'TEMP_WORKER') continue;
+      const workerName = expense.tempWorker?.name || expense.salesperson?.name || expense.note || 'Worker not identified';
+      const key = expense.tempWorker ? `temp-${expense.tempWorker.id}`
+        : expense.salesperson ? `sp-${expense.salesperson.id}` : `legacy-${workerName.toLowerCase()}`;
+      const group = grouped.get(key) ?? { key, workerName, paymentCount: 0, total: 0 };
+      group.paymentCount++;
+      group.total += Number(expense.amount || 0);
+      grouped.set(key, group);
+    }
+    return [...grouped.values()].sort((a, b) => a.workerName.localeCompare(b.workerName));
+  }
+  get salaryGrandTotal() { return this.salaryGroups.reduce((sum, group) => sum + group.total, 0); }
 
   objectKeys = Object.keys;
 
@@ -551,6 +608,7 @@ export class ExpensesComponent implements OnInit {
     this.expenseService.getByDate(this.selectedDate).subscribe(e => this.expenses = e);
     this.expenseService.getDailySummary(this.selectedDate).subscribe(s => this.dailySummary = s);
     this.loadMonthly();
+    if (this.auth.isOwner()) this.loadWorkerSalaries();
   }
 
   onDateChange() { this.load(); }
@@ -561,6 +619,18 @@ export class ExpensesComponent implements OnInit {
     const lastDay = new Date(year, month, 0).getDate();
     const to = `${year}-${String(month).padStart(2,'0')}-${lastDay}`;
     this.expenseService.getMonthlySummary(from, to).subscribe(s => this.monthlySummary = s);
+  }
+
+  loadWorkerSalaries() {
+    if (!this.auth.isOwner()) return;
+    const [year, month] = this.salaryMonth.split('-').map(Number);
+    const from = `${year}-${String(month).padStart(2, '0')}-01`;
+    const to = `${year}-${String(month).padStart(2, '0')}-${new Date(year, month, 0).getDate()}`;
+    this.salaryLoading = true;
+    this.expenseService.getByRange(from, to).subscribe({
+      next: rows => { this.salaryRows = rows ?? []; this.salaryLoading = false; },
+      error: () => { this.salaryRows = []; this.salaryLoading = false; }
+    });
   }
 
   onSupplierSelect() {
@@ -622,6 +692,7 @@ export class ExpensesComponent implements OnInit {
     const worker = this.tempWorkers.find(w => w.id === Number(this.tw.workerId));
     this.expenseService.create({
       category: 'TEMP_WORKER', amount: this.tw.amount,
+      tempWorkerId: this.tw.workerId,
       note: this.tw.note || worker?.name,
       expenseDate: this.selectedDate
     }).subscribe(() => {

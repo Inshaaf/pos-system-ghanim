@@ -182,19 +182,24 @@ public class QuickSaleService {
         if (!"CREDIT".equals(sale.getStatus())) {
             throw new IllegalArgumentException("Quick sale is not a pending credit");
         }
-        if (amount == null || amount.compareTo(sale.getTotal()) < 0) {
-            throw new IllegalArgumentException("Payment must cover the outstanding quick sale credit");
+        BigDecimal paidSoFar = sale.getCreditPaid() != null ? sale.getCreditPaid() : BigDecimal.ZERO;
+        BigDecimal outstanding = sale.getTotal().subtract(paidSoFar);
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Enter a positive payment amount");
         }
+        BigDecimal applied = amount.min(outstanding);
+        BigDecimal updatedPaid = paidSoFar.add(applied);
         Session paymentSession = sessionRepository.findFirstByStatusOrderByOpenedAtDesc("OPEN")
                 .orElseThrow(() -> new IllegalArgumentException("Open a till session before recording a credit payment"));
-        sale.setStatus("COMPLETED");
+        sale.setCreditPaid(updatedPaid);
+        sale.setStatus(updatedPaid.compareTo(sale.getTotal()) >= 0 ? "COMPLETED" : "CREDIT");
         sale.setCashTendered(amount);
-        sale.setChangeAmount(amount.subtract(sale.getTotal()));
+        sale.setChangeAmount(amount.subtract(applied));
         quickSaleRepository.save(sale);
         cashMovementRepository.save(CashMovement.builder()
                 .session(paymentSession)
                 .type("CREDIT_PAYMENT")
-                .amount(sale.getTotal())
+                .amount(applied)
                 .reason("Credit payment for Quick Sale #" + id + " — " + (sale.getCustomerName() != null ? sale.getCustomerName() : ""))
                 .referenceId(id)
                 .build());
@@ -232,6 +237,9 @@ public class QuickSaleService {
         Map<String, Object> m = new HashMap<>();
         m.put("id", s.getId());
         m.put("total", s.getTotal());
+        BigDecimal creditPaid = s.getCreditPaid() != null ? s.getCreditPaid() : BigDecimal.ZERO;
+        m.put("creditPaid", creditPaid);
+        m.put("outstanding", s.getTotal().subtract(creditPaid).max(BigDecimal.ZERO));
         m.put("paymentMethod", s.getPaymentMethod());
         m.put("customerName", s.getCustomerName());
         m.put("customerId", s.getCustomer() != null ? s.getCustomer().getId() : null);

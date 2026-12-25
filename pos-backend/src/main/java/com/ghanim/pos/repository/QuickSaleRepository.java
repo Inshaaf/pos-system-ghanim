@@ -32,4 +32,7 @@ public interface QuickSaleRepository extends JpaRepository<QuickSale, Long> {
 
     @Query("SELECT COALESCE(SUM(qs.total), 0) FROM QuickSale qs WHERE qs.createdAt BETWEEN :from AND :to AND qs.paymentMethod = 'CASH' AND qs.status <> 'CANCELLED'")
     BigDecimal sumCashBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query("SELECT COALESCE(SUM(qs.total), 0) FROM QuickSale qs WHERE qs.createdAt BETWEEN :from AND :to AND qs.paymentMethod IN ('TRANSFER', 'CARD') AND qs.status <> 'CANCELLED'")
+    BigDecimal sumTransferBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 }

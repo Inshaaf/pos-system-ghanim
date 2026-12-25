@@ -13,6 +13,7 @@ public class ExpenseRequest {
     private String note;
     private Long supplierId;
     private Long salespersonId;
+    private Long tempWorkerId;
     private LocalDate expenseDate;
     private Long sessionId;
 }

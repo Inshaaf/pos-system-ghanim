@@ -19,4 +19,5 @@ public class CashMovementRequest {
     private Long loanId;
     private String loanPersonName;
     private String loanPhoneNumber;
+    private Long tempWorkerId;
 }

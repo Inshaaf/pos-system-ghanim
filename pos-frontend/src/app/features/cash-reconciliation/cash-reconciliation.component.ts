@@ -62,14 +62,13 @@ import { OpenSessionDialogComponent } from '../pos/components/open-session-dialo
 
       <!-- Session cards -->
       @for (s of sessions; track s.id) {
-        @if (s.status !== 'OPEN') {
           <mat-card class="session-card">
             <div class="sc-header">
               <div class="sc-left">
                 <span class="session-id">#{{ s.id }}</span>
                 <span class="sc-cashier">{{ s.cashierName }}</span>
                 <span class="sc-date">{{ s.openedAt | date:'dd MMM yyyy' }}</span>
-                <span class="sc-time">{{ s.openedAt | date:'hh:mm a' }} — {{ s.closedAt | date:'hh:mm a' }}</span>
+                <span class="sc-time">{{ s.openedAt | date:'hh:mm a' }} — {{ s.closedAt ? (s.closedAt | date:'hh:mm a') : 'Open' }}</span>
               </div>
               <span class="diff-chip" [ngClass]="diffClass(s.difference)">
                 @if (s.difference === null || s.difference === undefined) {
@@ -125,8 +124,12 @@ import { OpenSessionDialogComponent } from '../pos/components/open-session-dialo
                   </div>
                 }
                 <div class="rec-row total-row">
-                  <span class="rec-label">= Expected in Till</span>
+                  <span class="rec-label">= {{ s.status === 'OPEN' ? 'Expected Cash Now' : 'Expected in Till' }}</span>
                   <span class="rec-value expected">LKR {{ s.expectedCash | number:'1.2-2' }}</span>
+                </div>
+                <div class="online-note">
+                  <span>Online / Transfer Payments <small>(not included in till cash)</small></span>
+                  <strong>LKR {{ (s.onlinePayments || 0) | number:'1.2-2' }}</strong>
                 </div>
               </div>
 
@@ -136,7 +139,12 @@ import { OpenSessionDialogComponent } from '../pos/components/open-session-dialo
 
               <div class="rec-col cashier-col">
                 <div class="cashier-count-label">Cashier's Count</div>
-                @if (s.closingCash !== null && s.closingCash !== undefined) {
+                @if (s.status === 'OPEN') {
+                  <div class="pending-count">
+                    <mat-icon>schedule</mat-icon>
+                    <span>Live session — count cash when closing</span>
+                  </div>
+                } @else if (s.closingCash !== null && s.closingCash !== undefined) {
                   <div class="cashier-count-value">LKR {{ s.closingCash | number:'1.2-2' }}</div>
                   <div class="diff-line" [ngClass]="diffClass(s.difference)">
                     @if (+s.difference === 0) {
@@ -159,7 +167,6 @@ import { OpenSessionDialogComponent } from '../pos/components/open-session-dialo
               </div>
             </div>
           </mat-card>
-        }
       }
     </div>
   `,
@@ -220,6 +227,9 @@ import { OpenSessionDialogComponent } from '../pos/components/open-session-dialo
     .rec-row.total-row { border-top: 2px solid #e2e8f0; margin-top: 4px; padding-top: 8px; }
     .rec-row.total-row .rec-label { font-weight: 700; color: #374151; font-size: 13px; }
     .rec-value.expected { font-size: 15px; color: #1b3050; font-weight: 800; }
+    .online-note { display:flex; justify-content:space-between; gap:10px; margin-top:5px; padding:8px; border-radius:6px; background:#eef6fb; color:#35617a; font-size:12px; }
+    .online-note small { display:block; margin-top:2px; color:#728797; font-size:10px; }
+    .online-note strong { flex:none; align-self:center; color:#285a73; }
 
     .divider-col { display: flex; align-items: center; justify-content: center; }
     .vs-circle {

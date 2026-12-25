@@ -88,6 +88,7 @@ public class SessionService {
         summary.put("openingFloat", reconciliation.get("openingFloat"));
         summary.put("totalCashSales", reconciliation.get("cashSales"));
         summary.put("quickSaleCash", reconciliation.get("quickSaleCash"));
+        summary.put("onlinePayments", reconciliation.get("onlinePayments"));
         summary.put("cashIn", reconciliation.get("cashIn"));
         summary.put("cashOut", reconciliation.get("cashOut"));
         summary.put("cashRefunds", reconciliation.get("cashRefunds"));
@@ -161,6 +162,12 @@ public class SessionService {
         LocalDateTime sessionFrom = session.getOpenedAt();
         LocalDateTime sessionTo = session.getClosedAt() != null ? session.getClosedAt() : LocalDateTime.now();
         BigDecimal quickSaleCash = quickSaleRepository.sumCashBetween(sessionFrom, sessionTo);
+        BigDecimal onlinePayments = saleRepository.findBySessionId(id).stream()
+                .filter(s -> "COMPLETED".equals(s.getStatus())
+                        && ("TRANSFER".equals(s.getPaymentMethod()) || "CARD".equals(s.getPaymentMethod())))
+                .map(s -> s.getTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .add(quickSaleRepository.sumTransferBetween(sessionFrom, sessionTo));
 
         BigDecimal opening = session.getOpeningFloat() != null ? session.getOpeningFloat() : BigDecimal.ZERO;
         BigDecimal expected = opening.add(cashSales).add(quickSaleCash).add(cashIn)
@@ -178,6 +185,7 @@ public class SessionService {
         m.put("openingFloat", opening);
         m.put("cashSales", cashSales);
         m.put("quickSaleCash", quickSaleCash);
+        m.put("onlinePayments", onlinePayments);
         m.put("cashIn", cashIn);
         m.put("cashOut", cashOut);
         m.put("cashRefunds", cashRefunds);

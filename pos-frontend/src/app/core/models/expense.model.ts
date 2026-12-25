@@ -7,6 +7,7 @@ export interface Expense {
   note?: string;
   supplier?: { id: number; name: string; balance: number };
   salesperson?: { id: number; name: string };
+  tempWorker?: { id: number; name: string };
   expenseDate: string;
   createdAt: string;
   cashMovementId?: number;
@@ -19,6 +20,7 @@ export interface ExpenseRequest {
   note?: string;
   supplierId?: number;
   salespersonId?: number;
+  tempWorkerId?: number;
   expenseDate?: string;
 }
 

@@ -6,10 +6,12 @@ import com.ghanim.pos.entity.CashMovement;
 import com.ghanim.pos.entity.CashLoan;
 import com.ghanim.pos.entity.Expense;
 import com.ghanim.pos.entity.Session;
+import com.ghanim.pos.entity.TempWorker;
 import com.ghanim.pos.exception.ResourceNotFoundException;
 import com.ghanim.pos.repository.CashMovementRepository;
 import com.ghanim.pos.repository.CashLoanRepository;
 import com.ghanim.pos.repository.SessionRepository;
+import com.ghanim.pos.repository.TempWorkerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +27,7 @@ public class CashService {
     private final SessionRepository sessionRepository;
     private final ExpenseService expenseService;
     private final CashLoanRepository cashLoanRepository;
+    private final TempWorkerRepository tempWorkerRepository;
 
     @Transactional
     public CashMovement cashIn(CashMovementRequest request) {
@@ -84,6 +87,12 @@ public class CashService {
         if (category == Expense.Category.SUPPLIER_PAYMENT && request.getSupplierId() == null) {
             throw new IllegalArgumentException("Select a supplier for a supplier payment");
         }
+        TempWorker tempWorker = null;
+        if ("SALARY".equals(request.getReason())) {
+            if (request.getTempWorkerId() == null) throw new IllegalArgumentException("Select a worker for the salary payment");
+            tempWorker = tempWorkerRepository.findById(request.getTempWorkerId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Worker not found"));
+        }
         CashMovement movement = cashMovementRepository.save(CashMovement.builder()
                 .session(session)
                 .type("CASH_OUT")
@@ -97,9 +106,10 @@ public class CashService {
             expense.setCategory(category);
             expense.setAmount(request.getAmount());
             expense.setSupplierId(request.getSupplierId());
+            expense.setTempWorkerId(tempWorker != null ? tempWorker.getId() : null);
             expense.setSessionId(session.getId());
             expense.setExpenseDate(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Colombo")));
-            expense.setNote("Cash Out — " + request.getReason() +
+            expense.setNote((tempWorker != null ? "Salary paid to " + tempWorker.getName() : "Cash Out — " + request.getReason()) +
                     (request.getNotes() == null || request.getNotes().isBlank() ? "" : ": " + request.getNotes()));
             expenseService.createFromCashMovement(expense, movement.getId());
         }
@@ -117,6 +127,7 @@ public class CashService {
             case "SUPPLIER" -> Expense.Category.SUPPLIER_PAYMENT;
             case "OTHER" -> Expense.Category.OTHER;
             case "LOAN_GIVEN" -> null;
+            case "SALARY" -> Expense.Category.SALARY;
             case "OWNER_WITHDRAWAL", "CASH_TRANSFER" -> null;
             default -> throw new IllegalArgumentException("Unsupported cash out reason");
         };

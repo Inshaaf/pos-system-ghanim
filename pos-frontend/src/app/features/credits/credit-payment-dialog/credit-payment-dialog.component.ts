@@ -19,7 +19,9 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
       <div class="sale-summary">
         <div class="summary-row"><span>Sale</span><span>#{{ data.sale.id }}</span></div>
         <div class="summary-row"><span>Customer</span><span>{{ data.sale.customerName || 'Unknown' }}</span></div>
-        <div class="summary-row total"><span>Outstanding</span><span>LKR {{ data.sale.total | number:'1.2-2' }}</span></div>
+        <div class="summary-row"><span>Sale total</span><span>LKR {{ data.sale.total | number:'1.2-2' }}</span></div>
+        <div class="summary-row"><span>Already paid</span><span>LKR {{ (data.sale.creditPaid || 0) | number:'1.2-2' }}</span></div>
+        <div class="summary-row total"><span>Outstanding</span><span>LKR {{ outstanding | number:'1.2-2' }}</span></div>
       </div>
 
       <mat-form-field appearance="outline" class="full-width">
@@ -28,24 +30,23 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
       </mat-form-field>
 
       <div class="quick-chips">
-        <button class="chip" (click)="setExact()">Exact ({{ data.sale.total | number:'1.2-2' }})</button>
+        <button class="chip" type="button" (click)="setExact()">Pay outstanding ({{ outstanding | number:'1.2-2' }})</button>
       </div>
 
-      @if (amount != null && amount > 0 && amount < data.sale.total) {
-        <div class=”change-box warn”>
-          Insufficient - short by LKR {{ (data.sale.total - amount) | number:'1.2-2' }}
-        </div>
-      }
-      @if (amount != null && amount >= data.sale.total) {
-        <div class=”change-box”>
-          Change to return: <strong>LKR {{ (amount - data.sale.total) | number:'1.2-2' }}</strong>
-        </div>
+      @if (amount != null && amount > 0) {
+        @if (amount < outstanding) {
+          <div class="change-box warn">Balance after this payment: <strong>LKR {{ (outstanding - amount) | number:'1.2-2' }}</strong></div>
+        } @else if (amount > outstanding) {
+          <div class="change-box">Change to return: <strong>LKR {{ (amount - outstanding) | number:'1.2-2' }}</strong></div>
+        } @else {
+          <div class="change-box">This payment will complete the credit.</div>
+        }
       }
 
       <div mat-dialog-actions class="actions">
         <button mat-button (click)="dialogRef.close()">CANCEL</button>
         <button mat-flat-button class="confirm-btn" (click)="confirm()"
-          [disabled]="loading || !amount || amount < data.sale.total">
+          [disabled]="loading || !amount || amount <= 0">
           @if (loading) { <mat-spinner diameter="18" /> } @else { CONFIRM PAYMENT }
         </button>
       </div>
@@ -81,8 +82,12 @@ export class CreditPaymentDialogComponent {
   amount: number | null = null;
   loading = false;
 
+  get outstanding(): number {
+    return Number(this.data.sale.outstanding ?? (this.data.sale.total - (this.data.sale.creditPaid || 0)));
+  }
+
   setExact() {
-    this.amount = this.data.sale.total;
+    this.amount = this.outstanding;
   }
 
   calcChange() {}

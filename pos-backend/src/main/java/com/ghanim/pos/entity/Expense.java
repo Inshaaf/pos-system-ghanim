@@ -40,6 +40,10 @@ public class Expense {
     @JoinColumn(name = "salesperson_id")
     private Salesperson salesperson;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "temp_worker_id")
+    private TempWorker tempWorker;
+
     @Column(nullable = false)
     private LocalDate expenseDate;
 

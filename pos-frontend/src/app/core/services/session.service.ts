@@ -62,9 +62,9 @@ export class CashService {
   }
 
   cashOut(sessionId: number, amount: number, reason: string, notes?: string, supplierId?: number,
-          loanId?: number, loanPersonName?: string, loanPhoneNumber?: string): Observable<CashMovement> {
+          loanId?: number, loanPersonName?: string, loanPhoneNumber?: string, tempWorkerId?: number): Observable<CashMovement> {
     return this.http.post<any>(`${this.base}/out`, {
-      sessionId, amount, reason, notes, supplierId, loanId, loanPersonName, loanPhoneNumber
+      sessionId, amount, reason, notes, supplierId, loanId, loanPersonName, loanPhoneNumber, tempWorkerId
     }).pipe(map(r => r.data));
   }
 
