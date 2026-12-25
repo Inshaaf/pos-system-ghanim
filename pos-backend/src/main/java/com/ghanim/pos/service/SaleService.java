@@ -178,12 +178,17 @@ public class SaleService {
         if (!"CREDIT".equals(sale.getStatus())) {
             throw new IllegalArgumentException("Sale is not a pending credit");
         }
-        if (amount == null || amount.compareTo(sale.getTotal()) < 0) {
-            throw new IllegalArgumentException("Payment must cover the outstanding sale credit");
+        BigDecimal paidSoFar = sale.getCreditPaid() != null ? sale.getCreditPaid() : BigDecimal.ZERO;
+        BigDecimal outstanding = sale.getTotal().subtract(paidSoFar);
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Enter a positive payment amount");
         }
-        sale.setStatus("COMPLETED");
+        BigDecimal applied = amount.min(outstanding);
+        BigDecimal updatedPaid = paidSoFar.add(applied);
+        sale.setCreditPaid(updatedPaid);
+        sale.setStatus(updatedPaid.compareTo(sale.getTotal()) >= 0 ? "COMPLETED" : "CREDIT");
         sale.setCashTendered(amount);
-        sale.setChangeAmount(amount.subtract(sale.getTotal()));
+        sale.setChangeAmount(amount.subtract(applied));
         saleRepository.save(sale);
 
         Session paymentSession = sessionRepository.findFirstByStatusOrderByOpenedAtDesc("OPEN")
@@ -191,7 +196,7 @@ public class SaleService {
         cashMovementRepository.save(CashMovement.builder()
                 .session(paymentSession)
                 .type("CREDIT_PAYMENT")
-                .amount(amount)
+                .amount(applied)
                 .reason("Credit payment for Sale #" + id + " — " + (sale.getCustomerName() != null ? sale.getCustomerName() : ""))
                 .referenceId(id)
                 .build());
@@ -205,6 +210,9 @@ public class SaleService {
         m.put("quickSale", false);
         m.put("paymentMethod", s.getPaymentMethod());
         m.put("total", s.getTotal());
+        BigDecimal creditPaid = s.getCreditPaid() != null ? s.getCreditPaid() : BigDecimal.ZERO;
+        m.put("creditPaid", creditPaid);
+        m.put("outstanding", s.getTotal().subtract(creditPaid).max(BigDecimal.ZERO));
         m.put("status", s.getStatus());
         m.put("createdAt", s.getCreatedAt() != null
                 ? s.getCreatedAt().atZone(ZoneId.of("Asia/Colombo")).toOffsetDateTime() : null);

@@ -54,6 +54,10 @@ public class Sale {
     @Column(precision = 10, scale = 2)
     private BigDecimal changeAmount;
 
+    @Column(name = "credit_paid", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal creditPaid = BigDecimal.ZERO;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 

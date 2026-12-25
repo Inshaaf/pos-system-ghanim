@@ -5,11 +5,13 @@ import com.ghanim.pos.entity.Expense;
 import com.ghanim.pos.entity.Salesperson;
 import com.ghanim.pos.entity.Supplier;
 import com.ghanim.pos.entity.Session;
+import com.ghanim.pos.entity.TempWorker;
 import com.ghanim.pos.exception.ResourceNotFoundException;
 import com.ghanim.pos.repository.ExpenseRepository;
 import com.ghanim.pos.repository.SalespersonRepository;
 import com.ghanim.pos.repository.SupplierRepository;
 import com.ghanim.pos.repository.SessionRepository;
+import com.ghanim.pos.repository.TempWorkerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +30,7 @@ public class ExpenseService {
     private final SupplierRepository supplierRepository;
     private final SalespersonRepository salespersonRepository;
     private final SessionRepository sessionRepository;
+    private final TempWorkerRepository tempWorkerRepository;
 
     @Transactional
     public Expense create(ExpenseRequest req) {
@@ -58,6 +61,12 @@ public class ExpenseService {
                     .orElseThrow(() -> new ResourceNotFoundException("Salesperson not found"));
         }
 
+        TempWorker tempWorker = null;
+        if (req.getTempWorkerId() != null) {
+            tempWorker = tempWorkerRepository.findById(req.getTempWorkerId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Worker not found"));
+        }
+
         if (req.getCategory() == Expense.Category.SUPPLIER_PAYMENT && supplier != null) {
             supplier.setBalance(supplier.getBalance().subtract(req.getAmount()));
             supplierRepository.save(supplier);
@@ -86,6 +95,7 @@ public class ExpenseService {
                 .note(req.getNote())
                 .supplier(supplier)
                 .salesperson(salesperson)
+                .tempWorker(tempWorker)
                 .expenseDate(req.getExpenseDate() != null ? req.getExpenseDate() : LocalDate.now(ZoneId.of("Asia/Colombo")))
                 .cashMovementId(cashMovementId)
                 .sessionId(sessionId)

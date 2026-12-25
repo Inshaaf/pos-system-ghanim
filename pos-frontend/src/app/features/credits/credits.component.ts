@@ -74,11 +74,37 @@ import { CreditPaymentDialogComponent } from './credit-payment-dialog/credit-pay
                 </div>
               </div>
               <div class="credit-right">
-                <div class="amount">LKR {{ sale.total | number:'1.2-2' }}</div>
+                <div class="sale-balance">
+                  <div class="amount">LKR {{ (sale.outstanding ?? (sale.total - (sale.creditPaid || 0))) | number:'1.2-2' }}</div>
+                  <span>Outstanding</span>
+                  <small>Paid LKR {{ (sale.creditPaid || 0) | number:'1.2-2' }} of {{ sale.total | number:'1.2-2' }}</small>
+                </div>
                 <button mat-flat-button class="pay-btn" (click)="recordPayment(sale)">
                   <mat-icon>payments</mat-icon> Record Payment
                 </button>
+                <button mat-stroked-button type="button" class="items-btn" (click)="toggleItems(sale)">
+                  <mat-icon>{{ expandedKey === saleKey(sale) ? 'expand_less' : 'receipt_long' }}</mat-icon>
+                  {{ expandedKey === saleKey(sale) ? 'Hide items' : 'Show items' }}
+                </button>
               </div>
+              @if (expandedKey === saleKey(sale)) {
+                <div class="credit-items">
+                  <div class="items-heading">Items in this credit sale</div>
+                  @if (loadingItems[saleKey(sale)]) {
+                    <div class="items-loading"><mat-spinner diameter="18" /> Loading items…</div>
+                  } @else if (itemDetails[saleKey(sale)].length) {
+                    @for (item of itemDetails[saleKey(sale)]; track $index) {
+                      <div class="credit-item-row">
+                        <span class="item-name">{{ item.productName || item.name || 'Item' }}</span>
+                        <span>{{ item.quantity }} × LKR {{ item.unitPrice | number:'1.2-2' }}</span>
+                        <strong>LKR {{ item.subtotal | number:'1.2-2' }}</strong>
+                      </div>
+                    }
+                  } @else {
+                    <div class="items-loading">No item details were found.</div>
+                  }
+                </div>
+              }
             </div>
           }
         }
@@ -144,6 +170,16 @@ import { CreditPaymentDialogComponent } from './credit-payment-dialog/credit-pay
     .credit-right { display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
     .amount { font-weight: 700; font-size: 16px; color: #f57f17; }
     .pay-btn { background: #2e7d32 !important; color: #fff !important; }
+    .sale-balance { display:flex; flex-direction:column; align-items:flex-end; gap:2px; }
+    .sale-balance > span, .sale-balance small { color:#758398; font-size:11px; }
+    .items-btn { white-space:nowrap; }
+    .items-btn mat-icon { margin-right:3px; }
+    .credit-items { flex:0 0 100%; margin:4px 0 0 66px; padding:12px 14px; border:1px solid #e6edf4; border-radius:9px; background:#f8fafc; }
+    .items-heading { margin-bottom:7px; color:#455a73; font-size:12px; font-weight:700; }
+    .credit-item-row { display:grid; grid-template-columns:minmax(120px,1fr) auto auto; gap:18px; padding:7px 0; border-top:1px solid #e7edf3; color:#64748b; font-size:12px; }
+    .credit-item-row .item-name { color:#263b55; font-weight:600; }
+    .credit-item-row strong { color:#1b3050; }
+    .items-loading { display:flex; align-items:center; gap:8px; padding:8px 0; color:#748195; font-size:12px; }
     .credit-tabs { display:flex; gap:8px; margin:0 0 14px; border-bottom:1px solid #e5eaf0; }
     .credit-tabs button { display:flex; align-items:center; gap:8px; padding:11px 14px; color:#62728a; background:transparent; border:0; border-bottom:2px solid transparent; font:inherit; font-size:13px; cursor:pointer; }
     .credit-tabs button.selected { color:#1b4c7e; border-bottom-color:#1b4c7e; font-weight:700; }
@@ -173,6 +209,11 @@ import { CreditPaymentDialogComponent } from './credit-payment-dialog/credit-pay
       }
       .amount { font-size: 16px; }
       .pay-btn { flex: 1; }
+      .sale-balance { align-items:flex-start; min-width:120px; }
+      .items-btn { flex:1; }
+      .credit-items { margin-left:0; }
+      .credit-item-row { grid-template-columns:1fr auto; gap:4px 10px; }
+      .credit-item-row strong { grid-column:2; }
       .loan-amounts { flex:0 0 100%; justify-content:space-between; gap:8px; padding-left:54px; }
     }
   `]
@@ -191,9 +232,12 @@ export class CreditsComponent implements OnInit {
   filtered: any[] = [];
   search = '';
   loading = true;
+  expandedKey: string | null = null;
+  itemDetails: Record<string, any[]> = {};
+  loadingItems: Record<string, boolean> = {};
 
   get totalOutstanding(): number {
-    return this.filtered.reduce((sum, s) => sum + (s.total ?? 0), 0);
+    return this.filtered.reduce((sum, sale) => sum + Number(sale.outstanding ?? (sale.total - (sale.creditPaid || 0))), 0);
   }
 
   get loanOutstanding(): number {
@@ -225,6 +269,32 @@ export class CreditsComponent implements OnInit {
     this.filteredLoans = q
       ? this.loans.filter(loan => loan.personName.toLowerCase().includes(q) || loan.phoneNumber.toLowerCase().includes(q))
       : [...this.loans];
+  }
+
+  saleKey(sale: any): string { return `${sale.quickSale ? 'q' : 's'}${sale.id}`; }
+
+  toggleItems(sale: any) {
+    const key = this.saleKey(sale);
+    if (this.expandedKey === key) {
+      this.expandedKey = null;
+      return;
+    }
+    this.expandedKey = key;
+    if (this.itemDetails[key]) return;
+    this.loadingItems[key] = true;
+    const request = sale.quickSale
+      ? this.quickSaleService.getById(sale.id)
+      : this.saleService.getById(sale.id);
+    request.subscribe({
+      next: detail => {
+        this.itemDetails[key] = detail?.items ?? [];
+        this.loadingItems[key] = false;
+      },
+      error: () => {
+        this.itemDetails[key] = [];
+        this.loadingItems[key] = false;
+      }
+    });
   }
 
   recordPayment(sale: any) {

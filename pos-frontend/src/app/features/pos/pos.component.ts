@@ -1,5 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, computed, signal, HostListener, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
-import { Subject, debounceTime, takeUntil } from 'rxjs';
+import { Component, inject, OnInit, computed, signal, HostListener, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
 import { LayoutService } from '../../core/services/layout.service';
 import { BarcodeService } from '../../core/services/barcode.service';
 import { PrintService } from '../../core/services/print.service';
@@ -345,7 +344,7 @@ import { QuickSaleDialogComponent } from './components/quick-sale-dialog/quick-s
   `,
   styleUrls: ['./pos.component.scss']
 })
-export class PosComponent implements OnInit, AfterViewInit, OnDestroy {
+export class PosComponent implements OnInit, AfterViewInit {
   private productService = inject(ProductService);
   private categoryService = inject(CategoryService);
   private salespersonService = inject(SalespersonService);
@@ -364,6 +363,7 @@ export class PosComponent implements OnInit, AfterViewInit, OnDestroy {
   session = this.sessionService.currentSession;
 
   products: Product[] = [];
+  private catalogProducts: Product[] = [];
   categories: Category[] = [];
   salespersons: Salesperson[] = [];
   cart = signal<CartItem[]>([]);
@@ -383,8 +383,9 @@ export class PosComponent implements OnInit, AfterViewInit, OnDestroy {
   printerError = '';
 
   private scanFirstCharTime = 0;
-  private searchSubject = new Subject<string>();
-  private destroy$ = new Subject<void>();
+  private scanLastKeyTime = 0;
+  private scanSequenceFast = true;
+  private scanSettleTimer: ReturnType<typeof setTimeout> | null = null;
 
   subtotal = computed(() => this.cart().reduce((sum, i) => sum + (i.unitPrice * i.quantity), 0));
   totalDiscount = computed(() => this.cart().reduce((sum, i) => sum + i.itemDiscount, 0));
@@ -432,9 +433,6 @@ export class PosComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit() {
-    this.searchSubject.pipe(debounceTime(300), takeUntil(this.destroy$))
-      .subscribe(() => this.loadProducts());
-
     this.loadProducts();
     this.categoryService.getAll().subscribe(cats => this.categories = cats);
     this.salespersonService.getAll().subscribe(sps => {
@@ -484,63 +482,147 @@ export class PosComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onSearchInput() {
-    if (!this.scanFirstCharTime) this.scanFirstCharTime = Date.now();
-    if (this.searchQuery.length === 0) {
+    if (!this.searchQuery) {
+      if (this.scanSettleTimer) clearTimeout(this.scanSettleTimer);
+      this.scanSettleTimer = null;
       this.scanFirstCharTime = 0;
-      this.loadProducts(); // clear immediately, no debounce needed
-    } else {
-      this.searchSubject.next(this.searchQuery); // debounced API call
+      this.scanLastKeyTime = 0;
+      this.scanSequenceFast = true;
     }
+    this.applyProductFilter();
   }
-
-  ngOnDestroy() { this.destroy$.next(); this.destroy$.complete(); }
 
   onSearchKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const elapsed = this.scanFirstCharTime ? Date.now() - this.scanFirstCharTime : Infinity;
+      if (this.scanSettleTimer) clearTimeout(this.scanSettleTimer);
+      this.scanSettleTimer = null;
+      const now = Date.now();
+      const elapsed = this.scanFirstCharTime ? now - this.scanFirstCharTime : Infinity;
       const value = this.searchQuery.trim();
+      const averageKeyInterval = value.length > 1 ? elapsed / (value.length - 1) : Infinity;
       this.scanFirstCharTime = 0;
+      this.scanLastKeyTime = 0;
 
-      if (value && elapsed < 100 && this.barcodeService.looksLikeBarcode(value)) {
+      if (value && value.length >= 4 && elapsed <= 600 && averageKeyInterval <= 45
+          && this.scanSequenceFast && this.barcodeService.looksLikeBarcode(value)) {
         this.lookupByBarcode(value);
       } else if (value) {
         this.onSearch();
       }
-    } else {
-      if (!this.scanFirstCharTime) {
-        this.scanFirstCharTime = Date.now();
+      this.scanSequenceFast = true;
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const now = Date.now();
+      if (!this.scanFirstCharTime || now - this.scanLastKeyTime > 100) {
+        this.scanFirstCharTime = now;
+        this.scanSequenceFast = true;
+      } else if (now - this.scanLastKeyTime > 80) {
+        this.scanSequenceFast = false;
       }
+      this.scanLastKeyTime = now;
+      if (this.scanSettleTimer) clearTimeout(this.scanSettleTimer);
+      this.scanSettleTimer = setTimeout(() => {
+        const value = this.searchQuery.trim();
+        const elapsed = this.scanFirstCharTime ? Date.now() - this.scanFirstCharTime : Infinity;
+        const averageKeyInterval = value.length > 1 ? elapsed / (value.length - 1) : Infinity;
+        if (value.length >= 4 && elapsed <= 600 && averageKeyInterval <= 45 && this.scanSequenceFast) {
+          const exact = this.findCachedBarcode(value);
+          if (exact) this.finishBarcodeLookup(exact, value);
+        }
+        this.scanSettleTimer = null;
+      }, 100);
     }
   }
 
   private lookupByBarcode(barcode: string) {
-    this.productService.getByBarcode(barcode).subscribe({
-      next: product => {
-        this.addToCart(product);
-        this.searchQuery = '';
-        this.scanFirstCharTime = 0;
-        this.focusSearch();
-      },
-      error: () => {
-        this.snack.open(`Product not found: ${barcode}`, 'OK', { duration: 3000 });
-        this.searchQuery = '';
-        this.scanFirstCharTime = 0;
-        this.focusSearch();
-      }
+    const cachedProduct = this.findCachedBarcode(barcode);
+    if (cachedProduct) {
+      this.finishBarcodeLookup(cachedProduct, barcode);
+      return;
+    }
+
+    this.productService.getByBarcode(encodeURIComponent(barcode.trim())).subscribe({
+      next: product => this.finishBarcodeLookup(product, barcode),
+      error: () => this.failBarcodeLookup(barcode)
     });
+  }
+
+  private findCachedBarcode(value: string): Product | undefined {
+    const normalizedValue = value.trim().toLowerCase();
+    return this.catalogProducts.find(product => {
+      const normalizedCode = product.barcode?.trim().toLowerCase();
+      return !!normalizedCode && (normalizedCode === normalizedValue || normalizedValue.endsWith(normalizedCode));
+    });
+  }
+
+  private finishBarcodeLookup(product: Product, barcode: string) {
+    if (this.scanSettleTimer) clearTimeout(this.scanSettleTimer);
+    this.scanSettleTimer = null;
+    if (!product.active || !product.showInPos) {
+      this.failBarcodeLookup(barcode);
+      return;
+    }
+    this.addToCart(product);
+    this.searchQuery = '';
+    this.applyProductFilter();
+    this.scanFirstCharTime = 0;
+    this.focusSearch();
+  }
+
+  private failBarcodeLookup(barcode: string) {
+    if (this.scanSettleTimer) clearTimeout(this.scanSettleTimer);
+    this.scanSettleTimer = null;
+    this.snack.open(`Product not found: ${barcode}`, 'OK', { duration: 3000 });
+    this.searchQuery = '';
+    this.applyProductFilter();
+    this.scanFirstCharTime = 0;
+    this.focusSearch();
   }
 
   loadProducts() {
     this.loadingProducts = true;
-    this.productService.getAll(this.searchQuery || undefined, this.selectedCategory || undefined).subscribe({
-      next: products => { this.products = products; this.loadingProducts = false; },
+    this.productService.getAll().subscribe({
+      next: products => {
+        this.catalogProducts = products ?? [];
+        this.applyProductFilter();
+        this.loadingProducts = false;
+      },
       error: () => this.loadingProducts = false
     });
   }
 
-  onSearch() { this.selectedCategory = null; this.loadProducts(); }
-  selectCategory(id: number | null) { this.selectedCategory = id; this.searchQuery = ''; this.loadProducts(); }
+  private applyProductFilter() {
+    const query = this.searchQuery.trim().toLowerCase();
+    this.products = this.catalogProducts.filter(product => {
+      if (this.selectedCategory != null && product.categoryId !== this.selectedCategory) return false;
+      if (!query) return true;
+      return product.name.toLowerCase().includes(query)
+        || (product.barcode || '').toLowerCase().includes(query)
+        || (product.shopCode || '').toLowerCase().includes(query)
+        || (product.description || '').toLowerCase().includes(query)
+        || (product.categoryName || '').toLowerCase().includes(query);
+    });
+  }
+
+  onSearch() {
+    if (this.scanSettleTimer) clearTimeout(this.scanSettleTimer);
+    this.scanSettleTimer = null;
+    this.selectedCategory = null;
+    this.scanFirstCharTime = 0;
+    this.scanLastKeyTime = 0;
+    this.scanSequenceFast = true;
+    this.applyProductFilter();
+  }
+  selectCategory(id: number | null) {
+    if (this.scanSettleTimer) clearTimeout(this.scanSettleTimer);
+    this.scanSettleTimer = null;
+    this.selectedCategory = id;
+    this.searchQuery = '';
+    this.scanFirstCharTime = 0;
+    this.scanLastKeyTime = 0;
+    this.scanSequenceFast = true;
+    this.applyProductFilter();
+  }
 
   addToCart(product: Product) {
     if (!this.session()) {
@@ -688,10 +770,11 @@ export class PosComponent implements OnInit, AfterViewInit, OnDestroy {
           width: '420px',
           data: result
         }).afterClosed().subscribe(() => {
-          this.products = this.products.map(p => {
+          this.catalogProducts = this.catalogProducts.map(p => {
             const sold = soldItems.find(i => i.productId === p.id);
             return sold ? { ...p, stockQuantity: Math.max(0, p.stockQuantity - sold.quantity) } : p;
           });
+          this.applyProductFilter();
           this.clearCart();
           this.refreshHeldCount();
         });

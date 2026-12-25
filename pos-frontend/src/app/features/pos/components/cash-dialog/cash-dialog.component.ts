@@ -14,6 +14,8 @@ import { PrintService } from '../../../../core/services/print.service';
 import { SupplierService } from '../../../../core/services/product.service';
 import { Supplier } from '../../../../core/models/product.model';
 import { CashLoan } from '../../../../core/services/session.service';
+import { TempWorkerService } from '../../../../core/services/product.service';
+import { TempWorker } from '../../../../core/models/product.model';
 
 const OUT_REASONS = [
   { value: 'CHARITY',      label: 'Charity' },
@@ -23,6 +25,7 @@ const OUT_REASONS = [
   { value: 'FOOD',         label: 'Food' },
   { value: 'SUPPLIER',     label: 'Supplier Payment' },
   { value: 'LOAN_GIVEN',   label: 'Loan Given (not an expense)' },
+  { value: 'SALARY',       label: 'Salary Payment' },
   { value: 'OTHER',        label: 'Other' },
   { value: 'OWNER_WITHDRAWAL', label: 'Owner Withdrawal (not an expense)' },
   { value: 'CASH_TRANSFER', label: 'Cash Transfer (not an expense)' },
@@ -71,6 +74,20 @@ const IN_REASONS = [
               }
             </mat-select>
           </mat-form-field>
+        }
+
+        @if (isCashOut && reason === 'SALARY') {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Worker *</mat-label>
+            <mat-select [(ngModel)]="tempWorkerId">
+              @for (worker of tempWorkers; track worker.id) {
+                <mat-option [value]="worker.id">{{ worker.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          @if (tempWorkers.length === 0) {
+            <div class="salary-empty">Add an active worker in Settings before recording a salary payment.</div>
+          }
         }
 
         @if (isCashOut && reason === 'LOAN_GIVEN') {
@@ -143,6 +160,7 @@ const IN_REASONS = [
     .out-btn { background: #c62828 !important; color: #fff !important; }
     .in-btn  { background: #2e7d32 !important; color: #fff !important; }
     .loan-balance { display:flex; align-items:center; justify-content:space-between; margin:0 0 12px; padding:10px 12px; border-radius:8px; background:#f0f6ff; color:#315276; font-size:13px; }
+    .salary-empty { margin:-6px 0 12px; color:#a45c00; font-size:12px; }
   `]
 })
 export class CashDialogComponent {
@@ -152,6 +170,7 @@ export class CashDialogComponent {
   private printService = inject(PrintService);
   private snack = inject(MatSnackBar);
   private supplierService = inject(SupplierService);
+  private tempWorkerService = inject(TempWorkerService);
 
   get isCashOut() { return this.data.type === 'OUT'; }
   reasons = this.isCashOut ? OUT_REASONS : IN_REASONS;
@@ -168,6 +187,8 @@ export class CashDialogComponent {
   loanId?: number;
   loanPersonName = '';
   loanPhoneNumber = '';
+  tempWorkers: TempWorker[] = [];
+  tempWorkerId?: number;
 
   get selectedRepaymentLoan(): CashLoan | undefined {
     return this.outstandingLoans.find(loan => loan.id === this.loanId);
@@ -176,6 +197,7 @@ export class CashDialogComponent {
   get canSubmit(): boolean {
     if (!this.amount || this.amount <= 0 || !this.reason) return false;
     if (this.reason === 'SUPPLIER' && !this.supplierId) return false;
+    if (this.isCashOut && this.reason === 'SALARY' && !this.tempWorkerId) return false;
     if (this.isCashOut && this.reason === 'LOAN_GIVEN') {
       if (this.selectedBorrower === 'NEW') return !!this.loanPersonName.trim() && !!this.loanPhoneNumber.trim();
       return !!this.selectedBorrower;
@@ -189,6 +211,7 @@ export class CashDialogComponent {
   constructor() {
     if (this.isCashOut) {
       this.supplierService.getAll().subscribe({ next: suppliers => this.suppliers = suppliers.filter(s => s.active) });
+      this.tempWorkerService.getAll().subscribe({ next: workers => this.tempWorkers = workers ?? [] });
     }
     this.cashService.getLoans().subscribe({ next: loans => this.loans = loans ?? [] });
     this.cashService.getLoans(true).subscribe({ next: loans => this.outstandingLoans = loans ?? [] });
@@ -210,7 +233,8 @@ export class CashDialogComponent {
       ? this.cashService.cashOut(this.data.sessionId, this.amount!, this.reason, this.notes, this.supplierId,
           this.reason === 'LOAN_GIVEN' && this.selectedBorrower !== 'NEW' ? this.selectedBorrower : undefined,
           this.reason === 'LOAN_GIVEN' && this.selectedBorrower === 'NEW' ? this.loanPersonName : undefined,
-          this.reason === 'LOAN_GIVEN' && this.selectedBorrower === 'NEW' ? this.loanPhoneNumber : undefined)
+          this.reason === 'LOAN_GIVEN' && this.selectedBorrower === 'NEW' ? this.loanPhoneNumber : undefined,
+          this.reason === 'SALARY' ? this.tempWorkerId : undefined)
       : this.cashService.cashIn(this.data.sessionId, this.amount!, this.reason, this.notes,
           this.reason === 'LOAN_REPAYMENT' ? this.loanId : undefined);
 
