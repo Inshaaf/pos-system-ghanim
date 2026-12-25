@@ -154,27 +154,27 @@ import { CreditPaymentDialogComponent } from './credit-payment-dialog/credit-pay
     }
     .empty-state mat-icon { font-size: 48px; width: 48px; height: 48px; color: #2e7d32; }
     .credit-row {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 14px 16px; border-bottom: 1px solid #f0f0f0;
-      gap: 16px;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center; padding: 14px 16px; border-bottom: 1px solid #f0f0f0;
+      gap: 14px 18px;
     }
-    .credit-left { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; }
+    .credit-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
     .sale-id { font-weight: 700; color: #1b3050; min-width: 50px; font-size: 15px; }
     .sale-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-    .customer-name { font-weight: 600; font-size: 14px; color: #1b3050; }
+    .customer-name { font-weight: 600; font-size: 14px; color: #1b3050; overflow-wrap:anywhere; }
     .customer-contact { font-size: 12px; color: #64748b; }
     .sale-date { font-size: 12px; color: #888; }
     .sale-type { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; align-self: flex-start; }
     .sale-type.retail { background: #e3f2fd; color: #1565c0; }
     .sale-type.wholesale { background: #f3e5f5; color: #6a1b9a; }
-    .credit-right { display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
+    .credit-right { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
     .amount { font-weight: 700; font-size: 16px; color: #f57f17; }
     .pay-btn { background: #2e7d32 !important; color: #fff !important; }
     .sale-balance { display:flex; flex-direction:column; align-items:flex-end; gap:2px; }
     .sale-balance > span, .sale-balance small { color:#758398; font-size:11px; }
     .items-btn { white-space:nowrap; }
     .items-btn mat-icon { margin-right:3px; }
-    .credit-items { flex:0 0 100%; margin:4px 0 0 66px; padding:12px 14px; border:1px solid #e6edf4; border-radius:9px; background:#f8fafc; }
+    .credit-items { grid-column:1 / -1; min-width:0; box-sizing:border-box; margin:0 0 0 66px; padding:12px 14px; border:1px solid #e6edf4; border-radius:9px; background:#f8fafc; }
     .items-heading { margin-bottom:7px; color:#455a73; font-size:12px; font-weight:700; }
     .credit-item-row { display:grid; grid-template-columns:minmax(120px,1fr) auto auto; gap:18px; padding:7px 0; border-top:1px solid #e7edf3; color:#64748b; font-size:12px; }
     .credit-item-row .item-name { color:#263b55; font-weight:600; }
@@ -199,22 +199,24 @@ import { CreditPaymentDialogComponent } from './credit-payment-dialog/credit-pay
       .credit-tabs button { flex:none; padding:10px 8px; font-size:12px; }
 
       /* Stack the credit row: left info on top, right (amount + button) below */
-      .credit-row { flex-wrap: wrap; gap: 10px; padding: 12px; }
-      .credit-left { flex: 0 0 100%; }
+      .credit-row { grid-template-columns:minmax(0, 1fr); gap: 10px; padding: 12px; }
+      .credit-left { min-width:0; }
       .credit-right {
-        flex: 0 0 100%;
-        gap: 10px;
-        justify-content: space-between;
-        align-items: center;
+        grid-column:1;
+        display:grid;
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:8px;
+        justify-content:stretch;
+        align-items:center;
       }
       .amount { font-size: 16px; }
-      .pay-btn { flex: 1; }
-      .sale-balance { align-items:flex-start; min-width:120px; }
-      .items-btn { flex:1; }
+      .sale-balance { grid-column:1 / -1; align-items:flex-start; min-width:0; }
+      .pay-btn, .items-btn { width:100%; min-width:0; }
       .credit-items { margin-left:0; }
-      .credit-item-row { grid-template-columns:1fr auto; gap:4px 10px; }
+      .credit-item-row { grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; }
+      .credit-item-row .item-name { overflow-wrap:anywhere; }
       .credit-item-row strong { grid-column:2; }
-      .loan-amounts { flex:0 0 100%; justify-content:space-between; gap:8px; padding-left:54px; }
+      .loan-amounts { grid-column:1; justify-content:space-between; gap:8px; padding-left:0; }
     }
   `]
 })
